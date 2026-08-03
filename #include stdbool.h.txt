@@ -1,0 +1,80 @@
+#include <stdbool.h>                                                               #include <stdio.h>                                                                 #include <stdlib.h>                                                                #include <string.h>                                                                #include <time.h>                                                                  #include <stdint.h>                                                                                                                                                   struct Pixel {                                                                         int red;                                                                           int green;                                                                         int blue;                                                                      };                                                                                                                                                                    struct Image {                                                                         int width;                                                                         int height;                                                                        struct Pixel *pixels;                                                          };                                                                                                                                                                    void free_image(struct Image *img) {                                                   if (img) {                                                                             free(img->pixels);                                                                 free(img);                                                                     }                                                                              }                                                                                                                                                                     struct Image *load_image(const char *filename) {                                       FILE *f = fopen(filename, "r");                                                    if (!f) {                                                                              fprintf(stderr, "File %s could not be opened.\n", filename);                       return NULL;                                                                   }                                                                                                                                                                     struct Image *img = malloc(sizeof(struct Image));                                  if (!img) {                                                                            fprintf(stderr, "Failed to allocate memory for image.\n");                         fclose(f);                                                                         return NULL;                                                                   }                                                                                                                                                                     char format[6];                                                                    if (fscanf(f, "%5s %d %d", format, &img->width, &img->height) != 3 || strcmp(f>        fprintf(stderr, "Invalid HPHEX file format.\n");                                   fclose(f);                                                                         free(img);                                                                         return NULL;       
+img->pixels = malloc(img->height * img->width * sizeof(struct Pixel));
+    if (!img->pixels) {
+        fprintf(stderr, "Failed to allocate memory for pixels.\n");
+        fclose(f);
+        free(img);
+        return NULL;
+    }
+
+    for (int i = 0; i < img->height * img->width; i++) {
+        if (fscanf(f, "%hx %hx %hx", &img->pixels[i].red, &img->pixels[i].green, &>            fprintf(stderr, "Failed to read pixel data.\n");
+            fclose(f);
+            free_image(img);
+            return NULL;
+        }
+    }
+
+    fclose(f);
+    return img;
+}
+
+bool apply_NORM(struct Image *img) {
+    uint16_t min = 65535, max = 0;
+
+    for (int i = 0; i < img->height * img->width; i++) {
+        uint16_t brightness = (img->pixels[i].red + img->pixels[i].green + img->pi>        if (brightness < min) min = brightness;
+        if (brightness > max) max = brightness;
+    }
+
+    printf("Minimum value: %d\n", min);
+    printf("Maximum value: %d\n", max);
+
+    if (min == max) return false;
+
+    for (int i = 0; i < img->height * img->width; i++) {
+        img->pixels[i].red   = (img->pixels[i].red   - min) * 65535 / (max - min);
+        img->pixels[i].green = (img->pixels[i].green - min) * 65535 / (max - min);
+        img->pixels[i].blue  = (img->pixels[i].blue  - min) * 65535 / (max - min);
+    }
+
+    return true;
+}        
+int main(int argc, char *argv[]) {
+    srand(time(NULL));
+
+    if (argc != 3) {
+        fprintf(stderr, "Usage: process INPUTFILE OUTPUTFILE\n");
+        return 1;
+    }
+
+    struct Image *in_img = load_image(argv[1]);
+    if (in_img == NULL) {
+        return 1;
+    }
+
+    struct Image *out_img = apply_BLUR(in_img);
+    if (out_img == NULL) {
+        fprintf(stderr, "First process failed.\n");
+        free_image(in_img);
+        return 1;
+    }
+
+    if (!apply_NORM(out_img)) {
+        fprintf(stderr, "Second process failed.\n");
+        free_image(in_img);
+        free_image(out_img);
+        return 1;
+    }
+
+    if (!save_image(out_img, argv[2])) {
+        fprintf(stderr, "Saving image to %s failed.\n", argv[2]);
+        free_image(in_img);
+        free_image(out_img);
+        return 1;
+    }
+
+    free_image(in_img);
+    free_image(out_img);
+    return 0;
+}     
